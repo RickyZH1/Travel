@@ -203,10 +203,22 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--forest)}
 <input id="backup-input" type="file" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status" hidden></div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 'use strict';
 
 const STORAGE = 'yunnan-trip-ledger-v1';
+const CLOUD = {
+  url: 'https://lwehamjzkeciesggoicm.supabase.co',
+  anonKey: 'sb_publishable__h8nVbJyUuYnZYQIydfCjA_qkKMlcXU',
+  rowId: 'yunnan-trip'
+};
+const cloudConfigured = !/YOUR_SUPABASE/.test(CLOUD.url + CLOUD.anonKey);
+let sbClient = null;
+function sb() {
+  if (!sbClient) sbClient = window.supabase.createClient(CLOUD.url, CLOUD.anonKey);
+  return sbClient;
+}
 const LOGIN_USER = 'Ricky';
 const LOGIN_CONFIG = {"salt":"6+sBDxP3NWfrF+O2Ib5pFg==","check":{"cipherVersion":1,"iv":"Vj1sJbSqIcokt+5s","ciphertext":"ipaK7cw+gbootGUXFekUn9n6a6SASRFo+hyEz4z4l66BJGVu"}};
 const LOGIN_CHECK = 'yunnan-trip-login-v1';
@@ -340,11 +352,21 @@ function asBase64(bytes) {
 
 const fromBase64 = value => Uint8Array.from(atob(value), character => character.charCodeAt(0));
 
+async function deriveWriteToken(key) {
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+  const prefix = utf8.encode('yunnan-ledger-write-v1:');
+  const input = new Uint8Array(prefix.length + raw.length);
+  input.set(prefix);
+  input.set(raw, prefix.length);
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  return asBase64(new Uint8Array(digest));
+}
+
 async function keyForPassword(password) {
   const material = await crypto.subtle.importKey('raw', utf8.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({
     name: 'PBKDF2', hash: 'SHA-256', iterations: 600000, salt: fromBase64(LOGIN_CONFIG.salt)
-  }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }, material, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
 
 async function decryptText(envelope, key, context) {
@@ -375,11 +397,44 @@ async function readTrip(serialized, key) {
 }
 
 let storageAvailable = true;
-async function loadStoredTrip(key) {
+let sessionToken = null;
+let cloudVersion = 0;
+let cloudError = '';
+let pollTimer = null;
+
+async function loadStoredTrip(key, token) {
+  if (cloudConfigured) {
+    try {
+      let { data: remote, error } = await sb().from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle();
+      if (error) throw error;
+      if (!remote) {
+        let trip = blank();
+        try {
+          const localCopy = localStorage.getItem(STORAGE);
+          if (localCopy) trip = (await readTrip(localCopy, key)).trip;
+        } catch {}
+        const payload = await encryptTrip(trip, key);
+        const init = await sb().rpc('init_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token });
+        if (init.error) throw init.error;
+        const retry = await sb().from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle();
+        if (retry.error) throw retry.error;
+        remote = retry.data;
+      }
+      if (!remote || remote.write_token !== token) throw Error('无法用当前密码访问云端记录');
+      const { trip } = await readTrip(remote.payload, key);
+      cloudVersion = remote.version;
+      cloudError = '';
+      try { localStorage.setItem(STORAGE, remote.payload); storageAvailable = true; } catch { storageAvailable = false; }
+      return { trip, legacy: false };
+    } catch (error) {
+      cloudError = '云端读取失败：' + error.message;
+      storageAvailable = false;
+    }
+  }
   let stored;
   try {
     stored = localStorage.getItem(STORAGE);
-    storageAvailable = true;
+    if (!cloudConfigured) storageAvailable = true;
   } catch {
     storageAvailable = false;
   }
@@ -399,22 +454,64 @@ let toastTimer;
 
 function save(next, message) {
   const key = sessionKey;
+  const token = sessionToken;
   if (!key) return;
   data = next;
   hasUnsavedChanges = true;
   render();
   saveQueue = saveQueue.then(async () => {
     if (sessionKey !== key) return;
+    let ok = false;
     try {
-      localStorage.setItem(STORAGE, await encryptTrip(next, key));
-      storageAvailable = true;
+      const payload = await encryptTrip(next, key);
+      if (cloudConfigured) {
+        if (!token) throw Error('缺少写入凭据');
+        const { data: newVersion, error } = await sb().rpc('save_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token });
+        if (error) throw error;
+        cloudVersion = newVersion;
+        cloudError = '';
+      }
+      try { localStorage.setItem(STORAGE, payload); storageAvailable = true; } catch { storageAvailable = false; }
+      ok = true;
       if (data === next) hasUnsavedChanges = false;
-    } catch {
+    } catch (error) {
       storageAvailable = false;
+      if (cloudConfigured) cloudError = '云端保存失败：' + error.message;
     }
-    byId('storage-warning').hidden = storageAvailable;
-    if (message && data === next) toast(storageAvailable ? message : '已在本页更新，请导出备份保存');
+    byId('storage-warning').hidden = storageAvailable && !cloudError;
+    if (message && data === next) toast(ok ? message : (cloudConfigured ? '已在本页更新，但云端保存失败，请导出备份' : '已在本页更新，请导出备份保存'));
   });
+}
+
+function startPolling() {
+  stopPolling();
+  if (!cloudConfigured) return;
+  pollTimer = setInterval(async () => {
+    const key = sessionKey;
+    const token = sessionToken;
+    if (!key || !token || hasUnsavedChanges || editor.open) return;
+    try {
+      const { data: remote, error } = await sb().from('trip_ledger').select('payload,version,write_token').eq('id', CLOUD.rowId).maybeSingle();
+      if (error) throw error;
+      if (!remote || remote.write_token !== token || remote.version <= cloudVersion) return;
+      const { trip } = await readTrip(remote.payload, key);
+      if (sessionKey !== key || hasUnsavedChanges || editor.open) return;
+      cloudVersion = remote.version;
+      cloudError = '';
+      data = trip;
+      render();
+      try { localStorage.setItem(STORAGE, remote.payload); storageAvailable = true; } catch { storageAvailable = false; }
+      toast('已同步其他设备上的更新');
+    } catch (error) {
+      cloudError = '云端同步失败：' + error.message;
+      byId('storage-warning').hidden = false;
+    }
+  }, 15000);
+}
+
+function stopPolling() {
+  clearInterval(pollTimer);
+  pollTimer = null;
 }
 
 const loginForm = byId('login-form');
@@ -446,18 +543,21 @@ loginForm.addEventListener('submit', async event => {
   loginSubmit.textContent = '正在验证…';
   try {
     let key;
+    let token;
     try {
       const deriving = keyForPassword(loginPassword.value);
       loginPassword.value = '';
       key = await deriving;
+      token = await deriveWriteToken(key);
       if (await decryptText(LOGIN_CONFIG.check, key, LOGIN_CHECK) !== LOGIN_CHECK) throw Error('Invalid credentials');
     } catch {
       loginError('账号或密码不正确。');
       loginPassword.focus();
       return;
     }
-    const loaded = await loadStoredTrip(key);
+    const loaded = await loadStoredTrip(key, token);
     sessionKey = key;
+    sessionToken = token;
     hasUnsavedChanges = false;
     byId('login-screen').hidden = true;
     byId('planner').hidden = false;
@@ -468,9 +568,10 @@ loginForm.addEventListener('submit', async event => {
       render();
     }
     window.scrollTo(0, 0);
+    startPolling();
     byId('signout').focus({ preventScroll: true });
   } catch {
-    loginError('密码已验证，但无法读取此浏览器里的旧记录。');
+    loginError('密码已验证，但无法读取记录，请检查云端配置或本地备份。');
   } finally {
     loginSubmit.disabled = false;
     loginSubmit.textContent = '登录';
@@ -487,8 +588,12 @@ async function signOut(discard = false) {
     confirmChange('还有记录未保存', '可以先导出加密备份，再退出登录。此时退出会丢失本次未保存的修改。', () => signOut(true), '仍然退出');
     return;
   }
+  stopPolling();
   if (editor.open) editor.close();
   sessionKey = null;
+  sessionToken = null;
+  cloudVersion = 0;
+  cloudError = '';
   data = null;
   submitEdit = null;
   memberDraft = null;
@@ -554,7 +659,9 @@ function render() {
   byId('trip-title').textContent = data.trip.title;
   const dates = start ? start + ' 至 ' + tripDate(start, 7) : '出发日期待定';
   byId('trip-subtitle').textContent = dates + ' · ' + data.people.length + ' 位成员';
-  byId('storage-warning').hidden = storageAvailable;
+  const warning = byId('storage-warning');
+  warning.hidden = storageAvailable && !cloudError;
+  warning.textContent = cloudError || '浏览器暂时无法保存。请到「导出」下载备份，避免离开页面后丢失记录。';
   document.querySelectorAll('.nav button').forEach(tab => {
     if (view === tab.dataset.id) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
@@ -1038,6 +1145,7 @@ backupInput.addEventListener('change', async () => {
   }
 });
 window.addEventListener('storage', async event => {
+  if (cloudConfigured) return;
   const key = sessionKey;
   if (event.key !== STORAGE || !event.newValue || !key || hasUnsavedChanges) return;
   try {
@@ -1055,6 +1163,10 @@ window.addEventListener('storage', async event => {
     if (sessionKey === key) toast('其他标签页的数据无法读取。');
   }
 });
+
+if (cloudConfigured) {
+  document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步';
+}
 
 </script>
 </body>
