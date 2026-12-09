@@ -222,6 +222,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--forest)}
 'use strict';
 
 const STORAGE = 'yunnan-trip-ledger-v1';
+const SESSION_STORE = 'yunnan-trip-session-v1';
 const CLOUD = {
   url: 'https://lwehamjzkeciesggoicm.supabase.co',
   anonKey: 'sb_publishable__h8nVbJyUuYnZYQIydfCjA_qkKMlcXU',
@@ -589,6 +590,44 @@ function loginError(message) {
   error.hidden = false;
 }
 
+// 会话保持：仅在标签页打开期间保存密钥。从地图 App 返回导致页面重载时，可自动恢复登录。
+async function saveSession(key) {
+  try {
+    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+    sessionStorage.setItem(SESSION_STORE, asBase64(raw));
+  } catch {}
+}
+
+async function restoreSession() {
+  let stored = null;
+  try { stored = sessionStorage.getItem(SESSION_STORE); } catch { return null; }
+  if (!stored) return null;
+  try {
+    const key = await crypto.subtle.importKey('raw', fromBase64(stored), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
+    if (await decryptText(LOGIN_CONFIG.check, key, LOGIN_CHECK) !== LOGIN_CHECK) throw Error('invalid session');
+    return key;
+  } catch {
+    clearSession();
+    return null;
+  }
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem(SESSION_STORE); } catch {}
+}
+
+function enterApp(key, token, loaded) {
+  sessionKey = key;
+  sessionToken = token;
+  hasUnsavedChanges = false;
+  byId('login-screen').hidden = true;
+  byId('planner').hidden = false;
+  if (loaded.legacy) save(loaded.trip);
+  else { data = loaded.trip; render(); }
+  window.scrollTo(0, 0);
+  startPolling();
+}
+
 loginForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (loginSubmit.disabled) return;
@@ -621,19 +660,8 @@ loginForm.addEventListener('submit', async event => {
       return;
     }
     const loaded = await loadStoredTrip(key, token);
-    sessionKey = key;
-    sessionToken = token;
-    hasUnsavedChanges = false;
-    byId('login-screen').hidden = true;
-    byId('planner').hidden = false;
-    if (loaded.legacy) {
-      save(loaded.trip);
-    } else {
-      data = loaded.trip;
-      render();
-    }
-    window.scrollTo(0, 0);
-    startPolling();
+    enterApp(key, token, loaded);
+    saveSession(key);
     byId('signout').focus({ preventScroll: true });
   } catch {
     loginError('密码已验证，但无法读取记录，请检查云端配置或本地备份。');
@@ -656,6 +684,7 @@ async function signOut(discard = false) {
   stopPolling();
   if (editor.open) editor.close();
   if (mapDialog.open) mapDialog.close();
+  clearSession();
   sessionKey = null;
   sessionToken = null;
   cloudVersion = 0;
@@ -739,45 +768,66 @@ function mapLink(place, city) {
     '<span>' + esc(query) + '</span><span class="map-label" aria-hidden="true">地图</span></button>';
 }
 
+function isiOS() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isAndroid() {
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+// 唤起本机地图 App；若 App 未安装或未能离开页面，则回退到网页版地图。
+function launchWithFallback(schemeUrl, webUrl) {
+  let leftPage = false;
+  const markLeft = () => { if (document.visibilityState === 'hidden') leftPage = true; };
+  const markHide = () => { leftPage = true; };
+  document.addEventListener('visibilitychange', markLeft);
+  window.addEventListener('pagehide', markHide);
+  try {
+    window.location.href = schemeUrl;
+  } catch {}
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', markLeft);
+    window.removeEventListener('pagehide', markHide);
+    if (!leftPage && document.visibilityState === 'visible') window.location.href = webUrl;
+  }, 1800);
+}
+
 function openMap(place, city) {
   const query = place.trim();
   if (!query) return;
   const area = (city || '').trim();
-  byId('map-dialog-place').textContent = query + (area ? ' · ' + area : '');
+  const keyword = area ? area + ' ' + query : query;
+
+  if (isiOS()) {
+    // 苹果地图：iPhone / iPad 上会直接打开系统地图 App
+    const apple = new URL('https://maps.apple.com/');
+    apple.searchParams.set('q', keyword);
+    window.location.href = apple.href;
+    return;
+  }
+
+  if (isAndroid()) {
+    // 小米等安卓机：优先唤起百度地图 App，未安装则回退网页版
+    const scheme = 'baidumap://map/place/search?query=' + encodeURIComponent(query) +
+      (area ? '&region=' + encodeURIComponent(area) : '') + '&src=webapp.yunnan.trip';
+    const web = new URL('https://api.map.baidu.com/place/search');
+    web.searchParams.set('query', query);
+    if (area) web.searchParams.set('region', area);
+    web.searchParams.set('output', 'html');
+    web.searchParams.set('src', 'webapp.yunnan.trip');
+    launchWithFallback(scheme, web.href);
+    return;
+  }
+
+  // 桌面浏览器：高德网页版，在新标签打开，不离开当前页面
   const amap = new URL('https://uri.amap.com/search');
   amap.searchParams.set('keyword', query);
   if (area) amap.searchParams.set('city', area);
   amap.searchParams.set('view', 'map');
   amap.searchParams.set('src', 'yunnan-trip-planner');
-  amap.searchParams.set('callnative', '1');
-  const baidu = new URL('https://api.map.baidu.com/place/search');
-  baidu.searchParams.set('query', query);
-  if (area) baidu.searchParams.set('region', area);
-  baidu.searchParams.set('output', 'html');
-  baidu.searchParams.set('src', 'webapp.yunnan.trip');
-  const apple = new URL('https://maps.apple.com/');
-  apple.searchParams.set('q', area ? area + ' ' + query : query);
-  const choices = [
-    { name: '高德地图', note: '优先打开 App，未安装时用网页', url: amap.href },
-    { name: '百度地图', note: '在手机浏览器或百度地图中搜索', url: baidu.href },
-    { name: '苹果地图', note: 'iPhone 上直接打开地图 App', url: apple.href }
-  ];
-  byId('map-choices').replaceChildren(...choices.map(choice => {
-    const link = document.createElement('a');
-    link.className = 'map-choice';
-    link.href = choice.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    const label = document.createElement('span');
-    label.textContent = choice.name;
-    const note = document.createElement('small');
-    note.textContent = choice.note;
-    label.appendChild(note);
-    link.appendChild(label);
-    link.insertAdjacentHTML('beforeend', icon('pin'));
-    return link;
-  }));
-  showMapDialog();
+  window.open(amap.href, '_blank', 'noopener,noreferrer');
 }
 
 const nameOf = id => data.people.find(person => person.id === id)?.name ?? '';
@@ -1312,6 +1362,27 @@ window.addEventListener('storage', async event => {
 if (cloudConfigured) {
   document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步';
 }
+
+// 页面加载或从地图返回时，若标签页会话仍在则自动恢复登录，避免重复输入密码。
+(async function boot() {
+  if (!globalThis.crypto?.subtle) return;
+  const key = await restoreSession();
+  if (!key || sessionKey) return;
+  loginSubmit.disabled = true;
+  loginSubmit.textContent = '正在恢复登录…';
+  try {
+    const token = await deriveWriteToken(key);
+    const loaded = await loadStoredTrip(key, token);
+    if (await decryptText(LOGIN_CONFIG.check, key, LOGIN_CHECK) !== LOGIN_CHECK) throw Error('invalid session');
+    enterApp(key, token, loaded);
+  } catch {
+    clearSession();
+    loginError('自动恢复登录失败，请重新输入密码。');
+  } finally {
+    loginSubmit.disabled = false;
+    loginSubmit.textContent = '登录';
+  }
+})();
 
 </script>
 </body>
