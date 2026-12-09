@@ -99,6 +99,12 @@ h3{font-size:18px;line-height:1.4}
 .map-link .icon{width:16px;height:16px;margin:0;flex:none}
 .map-link span{overflow-wrap:anywhere;min-width:0}
 .map-link .map-label{white-space:nowrap;flex:none;font-size:12px;color:var(--muted)}
+.map-choices{display:grid;gap:9px}
+.map-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border:1px solid var(--border);border-radius:12px;background:var(--soft);color:var(--deep);text-decoration:none;font-weight:650;min-height:48px}
+.map-choice:hover{background:#e0ecdf;text-decoration:none}
+.map-choice small{display:block;font-weight:400;color:var(--muted);margin-top:2px}
+.map-choice span{overflow-wrap:anywhere;min-width:0}
+.map-choice .icon{width:18px;height:18px;flex:none;margin:0}
 .stay-row dt{flex:none}
 .stay-row dd{min-width:0;text-align:right}
 .time{font-size:14px;font-weight:760;color:var(--forest);font-variant-numeric:tabular-nums;margin-bottom:3px}
@@ -200,10 +206,17 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--forest)}
     </form>
   </div>
 </dialog>
+<dialog id="map-dialog" aria-labelledby="map-dialog-title">
+  <div class="dialog-inner">
+    <div class="dialog-head"><h2 id="map-dialog-title">在地图中打开</h2><button class="button small outline" type="button" data-action="close-map" aria-label="关闭窗口">关闭</button></div>
+    <p class="muted" id="map-dialog-place"></p>
+    <div class="map-choices" id="map-choices"></div>
+  </div>
+</dialog>
 <input id="backup-input" type="file" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status" hidden></div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js" onerror="this.onerror=null;this.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js'"></script>
 <script>
 'use strict';
 
@@ -215,8 +228,40 @@ const CLOUD = {
 };
 const cloudConfigured = !/YOUR_SUPABASE/.test(CLOUD.url + CLOUD.anonKey);
 let sbClient = null;
-function sb() {
-  if (!sbClient) sbClient = window.supabase.createClient(CLOUD.url, CLOUD.anonKey);
+
+async function ensureSdk() {
+  for (let attempt = 0; attempt < 48; attempt++) {
+    if (window.supabase?.createClient) return window.supabase;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw Error('云端组件加载失败，请检查网络后重试');
+}
+
+async function cloudCall(task, attempts = 4) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const result = await task();
+      if (result?.error) {
+        const message = String(result.error.message || '');
+        if (/invalid row id or write token/i.test(message)) throw Object.assign(new Error(message), { permanent: true });
+        throw result.error;
+      }
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (error?.permanent || attempt === attempts - 1) break;
+      await new Promise(resolve => setTimeout(resolve, 500 * Math.pow(2, attempt)));
+    }
+  }
+  throw lastError;
+}
+
+async function sb() {
+  if (!sbClient) {
+    const sdk = await ensureSdk();
+    sbClient = sdk.createClient(CLOUD.url, CLOUD.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  }
   return sbClient;
 }
 const LOGIN_USER = 'Ricky';
@@ -401,12 +446,13 @@ let sessionToken = null;
 let cloudVersion = 0;
 let cloudError = '';
 let pollTimer = null;
+let pendingPayload = null;
 
 async function loadStoredTrip(key, token) {
   if (cloudConfigured) {
     try {
-      let { data: remote, error } = await sb().from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle();
-      if (error) throw error;
+      const first = await cloudCall(async () => (await sb()).from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle());
+      let remote = first.data;
       if (!remote) {
         let trip = blank();
         try {
@@ -414,20 +460,19 @@ async function loadStoredTrip(key, token) {
           if (localCopy) trip = (await readTrip(localCopy, key)).trip;
         } catch {}
         const payload = await encryptTrip(trip, key);
-        const init = await sb().rpc('init_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token });
-        if (init.error) throw init.error;
-        const retry = await sb().from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle();
-        if (retry.error) throw retry.error;
+        await cloudCall(async () => (await sb()).rpc('init_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token }));
+        const retry = await cloudCall(async () => (await sb()).from('trip_ledger').select('payload,write_token,version').eq('id', CLOUD.rowId).maybeSingle());
         remote = retry.data;
       }
       if (!remote || remote.write_token !== token) throw Error('无法用当前密码访问云端记录');
       const { trip } = await readTrip(remote.payload, key);
       cloudVersion = remote.version;
       cloudError = '';
+      pendingPayload = null;
       try { localStorage.setItem(STORAGE, remote.payload); storageAvailable = true; } catch { storageAvailable = false; }
       return { trip, legacy: false };
     } catch (error) {
-      cloudError = '云端读取失败：' + error.message;
+      cloudError = '云端读取失败（已尝试重试）：' + error.message;
       storageAvailable = false;
     }
   }
@@ -462,24 +507,28 @@ function save(next, message) {
   saveQueue = saveQueue.then(async () => {
     if (sessionKey !== key) return;
     let ok = false;
+    let payload = null;
     try {
-      const payload = await encryptTrip(next, key);
+      payload = await encryptTrip(next, key);
       if (cloudConfigured) {
         if (!token) throw Error('缺少写入凭据');
-        const { data: newVersion, error } = await sb().rpc('save_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token });
-        if (error) throw error;
-        cloudVersion = newVersion;
+        const result = await cloudCall(async () => (await sb()).rpc('save_trip', { p_id: CLOUD.rowId, p_payload: payload, p_token: token }));
+        cloudVersion = result.data;
         cloudError = '';
+        pendingPayload = null;
       }
       try { localStorage.setItem(STORAGE, payload); storageAvailable = true; } catch { storageAvailable = false; }
       ok = true;
       if (data === next) hasUnsavedChanges = false;
     } catch (error) {
       storageAvailable = false;
-      if (cloudConfigured) cloudError = '云端保存失败：' + error.message;
+      if (cloudConfigured) {
+        pendingPayload = payload;
+        cloudError = '云端保存失败（已重试）：' + error.message + '。修改已留在本机，恢复网络后会自动补传。';
+      }
     }
     byId('storage-warning').hidden = storageAvailable && !cloudError;
-    if (message && data === next) toast(ok ? message : (cloudConfigured ? '已在本页更新，但云端保存失败，请导出备份' : '已在本页更新，请导出备份保存'));
+    if (message && data === next) toast(ok ? message : (cloudConfigured ? '已在本页更新，云端稍后自动补传' : '已在本页更新，请导出备份保存'));
   });
 }
 
@@ -489,10 +538,24 @@ function startPolling() {
   pollTimer = setInterval(async () => {
     const key = sessionKey;
     const token = sessionToken;
-    if (!key || !token || hasUnsavedChanges || editor.open) return;
+    if (!key || !token) return;
     try {
-      const { data: remote, error } = await sb().from('trip_ledger').select('payload,version,write_token').eq('id', CLOUD.rowId).maybeSingle();
-      if (error) throw error;
+      if (pendingPayload) {
+        const result = await cloudCall(async () => (await sb()).rpc('save_trip', { p_id: CLOUD.rowId, p_payload: pendingPayload, p_token: token }), 2);
+        cloudVersion = result.data;
+        pendingPayload = null;
+        cloudError = '';
+        byId('storage-warning').hidden = storageAvailable;
+        toast('已补传之前未保存的修改');
+      }
+    } catch (error) {
+      cloudError = '自动补传失败：' + error.message;
+      byId('storage-warning').hidden = false;
+    }
+    if (hasUnsavedChanges || editor.open) return;
+    try {
+      const result = await cloudCall(async () => (await sb()).from('trip_ledger').select('payload,version,write_token').eq('id', CLOUD.rowId).maybeSingle());
+      const remote = result.data;
       if (!remote || remote.write_token !== token || remote.version <= cloudVersion) return;
       const { trip } = await readTrip(remote.payload, key);
       if (sessionKey !== key || hasUnsavedChanges || editor.open) return;
@@ -540,7 +603,7 @@ loginForm.addEventListener('submit', async event => {
     return;
   }
   loginSubmit.disabled = true;
-  loginSubmit.textContent = '正在验证…';
+  loginSubmit.textContent = '正在验证…（旧设备可能需要几秒）';
   try {
     let key;
     let token;
@@ -549,9 +612,10 @@ loginForm.addEventListener('submit', async event => {
       loginPassword.value = '';
       key = await deriving;
       token = await deriveWriteToken(key);
-      if (await decryptText(LOGIN_CONFIG.check, key, LOGIN_CHECK) !== LOGIN_CHECK) throw Error('Invalid credentials');
-    } catch {
-      loginError('账号或密码不正确。');
+      if (await decryptText(LOGIN_CONFIG.check, key, LOGIN_CHECK) !== LOGIN_CHECK) throw Error('密码不正确');
+    } catch (error) {
+      loginError(error?.message === '密码不正确' ? '账号或密码不正确。' :
+        ('无法完成本机解密：' + (error?.message || '未知错误') + '。请换用系统浏览器或 Chrome 后重试。'));
       loginPassword.focus();
       return;
     }
@@ -590,6 +654,7 @@ async function signOut(discard = false) {
   }
   stopPolling();
   if (editor.open) editor.close();
+  if (mapDialog.open) mapDialog.close();
   sessionKey = null;
   sessionToken = null;
   cloudVersion = 0;
@@ -636,17 +701,56 @@ function button(label, action, id = '', style = 'outline', attrs = '') {
 }
 const chip = (label, tone = '') => '<span class="chip ' + tone + '">' + esc(label) + '</span>';
 
+const mapDialog = byId('map-dialog');
+
 function mapLink(place, city) {
   const query = place.trim();
   if (!query) return '';
-  const url = new URL('https://uri.amap.com/search');
-  url.searchParams.set('keyword', query);
-  if (city.trim()) url.searchParams.set('city', city.trim());
-  url.searchParams.set('view', 'map');
-  url.searchParams.set('src', 'yunnan-trip-planner');
-  url.searchParams.set('callnative', '1');
-  return '<a class="map-link" href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer" aria-label="在高德地图查看 ' +
-    esc(query) + '">' + icon('pin') + '<span>' + esc(query) + '</span><span class="map-label" aria-hidden="true">地图</span></a>';
+  return '<button type="button" class="map-link" data-action="map" data-place="' + esc(query) + '" data-city="' +
+    esc((city || '').trim()) + '" aria-label="在地图中查看 ' + esc(query) + '">' + icon('pin') +
+    '<span>' + esc(query) + '</span><span class="map-label" aria-hidden="true">地图</span></button>';
+}
+
+function openMap(place, city) {
+  const query = place.trim();
+  if (!query) return;
+  const area = (city || '').trim();
+  byId('map-dialog-place').textContent = query + (area ? ' · ' + area : '');
+  const amap = new URL('https://uri.amap.com/search');
+  amap.searchParams.set('keyword', query);
+  if (area) amap.searchParams.set('city', area);
+  amap.searchParams.set('view', 'map');
+  amap.searchParams.set('src', 'yunnan-trip-planner');
+  amap.searchParams.set('callnative', '1');
+  const baidu = new URL('https://api.map.baidu.com/place/search');
+  baidu.searchParams.set('query', query);
+  if (area) baidu.searchParams.set('region', area);
+  baidu.searchParams.set('output', 'html');
+  baidu.searchParams.set('src', 'webapp.yunnan.trip');
+  const apple = new URL('https://maps.apple.com/');
+  apple.searchParams.set('q', area ? area + ' ' + query : query);
+  const choices = [
+    { name: '高德地图', note: '优先打开 App，未安装时用网页', url: amap.href },
+    { name: '百度地图', note: '在手机浏览器或百度地图中搜索', url: baidu.href },
+    { name: '苹果地图', note: 'iPhone 上直接打开地图 App', url: apple.href }
+  ];
+  byId('map-choices').replaceChildren(...choices.map(choice => {
+    const link = document.createElement('a');
+    link.className = 'map-choice';
+    link.href = choice.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const label = document.createElement('span');
+    label.textContent = choice.name;
+    const note = document.createElement('small');
+    note.textContent = choice.note;
+    label.appendChild(note);
+    link.appendChild(label);
+    link.appendChild(icon('pin'));
+    return link;
+  }));
+  mapDialog.showModal();
+  mapDialog.querySelector('[data-action="close-map"]').focus();
 }
 
 const nameOf = id => data.people.find(person => person.id === id)?.name ?? '';
@@ -841,7 +945,7 @@ function openDay() {
   showEditor('编辑' + dayLabel(index),
     fields.input('城市或区域', 'city', day.city, 'maxlength="45" placeholder="如：大理"', true) +
     (index < 7 ? fields.input('当晚住宿', 'stay', day.stay, 'maxlength="80" placeholder="酒店、民宿名称或地址"', true) +
-      '<p class="full muted">填写住宿地点后，可从当天概况打开高德地图。</p>' : '') +
+      '<p class="full muted">填写住宿地点后，可从当天概况打开地图。</p>' : '') +
     fields.note(day.note),
     form => complete({ ...data, days: data.days.map((current, dayIndex) => dayIndex === index ?
       { city: form.city, stay: form.stay || '', note: form.note } : current) }, '当日信息已保存'));
@@ -859,7 +963,7 @@ function openPlan(existing) {
     fields.input('预计开始', 'start', plan.start, 'type="time"') +
     fields.input('预计结束', 'end', plan.end, 'type="time"') +
     fields.input('地点', 'place', plan.place, 'maxlength="120" placeholder="如：大理古城南门"', true) +
-    '<p class="full muted">填写地点名或地址，保存后可点开高德地图。</p>' +
+    '<p class="full muted">填写地点名或地址，保存后可点开地图。</p>' +
     fields.select('交通工具', 'transport', [['','待定／无需交通'], ...pairs(TRANSPORT)], plan.transport) +
     moneyField('预计总费用（元）', 'budget', plan.budget === null ? '' : decimal(plan.budget)) +
     fields.note(plan.note) + '<label class="check full"><input type="checkbox" name="done"' + (plan.done ? ' checked' : '') + '> 已完成</label>',
@@ -1062,6 +1166,7 @@ const actions = {
     screens.querySelector('[aria-pressed="true"]').focus();
   },
   close: () => editor.close(),
+  'close-map': () => mapDialog.close(),
   trip: openTrip,
   'day-edit': openDay,
   'plan-new': () => openPlan(),
@@ -1101,6 +1206,11 @@ const actions = {
 document.addEventListener('click', event => {
   const control = event.target.closest('button[data-action]');
   if (control && sessionKey) actions[control.dataset.action]?.(control.dataset.id);
+});
+screens.addEventListener('click', event => {
+  if (!sessionKey) return;
+  const control = event.target.closest('button[data-action="map"]');
+  if (control) openMap(control.dataset.place, control.dataset.city);
 });
 editorForm.addEventListener('submit', event => {
   event.preventDefault();
