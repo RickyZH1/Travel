@@ -768,30 +768,40 @@ function mapLink(place, city) {
     '<span>' + esc(query) + '</span><span class="map-label" aria-hidden="true">地图</span></button>';
 }
 
-function isiOS() {
+function deviceKind() {
   const ua = navigator.userAgent || '';
-  return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  if (/iPad|iPhone|iPod/i.test(ua) || /iOS|iPadOS/i.test(platform) ||
+      (platform === 'macOS' && navigator.maxTouchPoints > 1) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/Android/i.test(ua) || /Android/i.test(platform) || /HarmonyOS/i.test(ua)) return 'android';
+  // 触屏设备兜底：UA 异常时按安卓处理，避免掉进桌面分支打开高德网页版
+  if (navigator.maxTouchPoints > 0 && /Mobile|MicroMessenger|Quark|UCBrowser|MiuiBrowser|XiaoMi|HeyTapBrowser|VivoBrowser|HuaweiBrowser/i.test(ua)) return 'android';
+  return 'desktop';
 }
 
-function isAndroid() {
-  return /Android/i.test(navigator.userAgent || '');
-}
-
-// 唤起本机地图 App；若 App 未安装或未能离开页面，则回退到网页版地图。
+// 唤起本机地图 App；若 App 未安装或浏览器拦截了协议，则回退到网页版地图。
 function launchWithFallback(schemeUrl, webUrl) {
   let leftPage = false;
   const markLeft = () => { if (document.visibilityState === 'hidden') leftPage = true; };
   const markHide = () => { leftPage = true; };
   document.addEventListener('visibilitychange', markLeft);
   window.addEventListener('pagehide', markHide);
+  const anchor = document.createElement('a');
+  anchor.href = schemeUrl;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
   try {
-    window.location.href = schemeUrl;
-  } catch {}
+    anchor.click();
+  } catch {
+    try { window.location.href = schemeUrl; } catch {}
+  }
   setTimeout(() => {
     document.removeEventListener('visibilitychange', markLeft);
     window.removeEventListener('pagehide', markHide);
+    anchor.remove();
     if (!leftPage && document.visibilityState === 'visible') window.location.href = webUrl;
-  }, 1800);
+  }, 1600);
 }
 
 function openMap(place, city) {
@@ -799,25 +809,28 @@ function openMap(place, city) {
   if (!query) return;
   const area = (city || '').trim();
   const keyword = area ? area + ' ' + query : query;
+  const kind = deviceKind();
 
-  if (isiOS()) {
-    // 苹果地图：iPhone / iPad 上会直接打开系统地图 App
+  if (kind === 'ios') {
+    // 苹果地图：maps:// 直接唤起系统地图 App；被拦截时回退到 maps.apple.com
     const apple = new URL('https://maps.apple.com/');
     apple.searchParams.set('q', keyword);
-    window.location.href = apple.href;
+    launchWithFallback('maps://maps.apple.com/?q=' + encodeURIComponent(keyword), apple.href);
     return;
   }
 
-  if (isAndroid()) {
-    // 小米等安卓机：优先唤起百度地图 App，未安装则回退网页版
-    const scheme = 'baidumap://map/place/search?query=' + encodeURIComponent(query) +
-      (area ? '&region=' + encodeURIComponent(area) : '') + '&src=webapp.yunnan.trip';
+  if (kind === 'android') {
+    // 小米等安卓机：用 intent:// 明确指向百度地图 App，未安装时由系统回退到网页版
     const web = new URL('https://api.map.baidu.com/place/search');
     web.searchParams.set('query', query);
     if (area) web.searchParams.set('region', area);
     web.searchParams.set('output', 'html');
     web.searchParams.set('src', 'webapp.yunnan.trip');
-    launchWithFallback(scheme, web.href);
+    const intent = 'intent://map/place/search?query=' + encodeURIComponent(query) +
+      (area ? '&region=' + encodeURIComponent(area) : '') +
+      '#Intent;scheme=baidumap;package=com.baidu.BaiduMap;S.browser_fallback_url=' +
+      encodeURIComponent(web.href) + ';end';
+    launchWithFallback(intent, web.href);
     return;
   }
 
@@ -1360,7 +1373,7 @@ window.addEventListener('storage', async event => {
 });
 
 if (cloudConfigured) {
-  document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步';
+  document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步 · 版本 2026-12-09-地图v3';
 }
 
 // 页面加载或从地图返回时，若标签页会话仍在则自动恢复登录，避免重复输入密码。
