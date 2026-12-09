@@ -746,7 +746,7 @@ function openMap(place, city) {
     note.textContent = choice.note;
     label.appendChild(note);
     link.appendChild(label);
-    link.appendChild(icon('pin'));
+    link.insertAdjacentHTML('beforeend', icon('pin'));
     return link;
   }));
   mapDialog.showModal();
@@ -1278,6 +1278,4 @@ if (cloudConfigured) {
   document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步';
 }
 
-</script>
-</body>
-</html>
+</scri
