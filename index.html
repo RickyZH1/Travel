@@ -105,6 +105,7 @@ h3{font-size:18px;line-height:1.4}
 .map-choice small{display:block;font-weight:400;color:var(--muted);margin-top:2px}
 .map-choice span{overflow-wrap:anywhere;min-width:0}
 .map-choice .icon{width:18px;height:18px;flex:none;margin:0}
+dialog.fallback-open[open]{left:50%;top:50%;transform:translate(-50%,-50%);margin:0;z-index:30;max-height:80vh;overflow:auto}
 .stay-row dt{flex:none}
 .stay-row dd{min-width:0;text-align:right}
 .time{font-size:14px;font-weight:760;color:var(--forest);font-variant-numeric:tabular-nums;margin-bottom:3px}
@@ -703,6 +704,33 @@ const chip = (label, tone = '') => '<span class="chip ' + tone + '">' + esc(labe
 
 const mapDialog = byId('map-dialog');
 
+function openDialog(dialog) {
+  if (typeof dialog.showModal === 'function') {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+    dialog.classList.add('fallback-dialog');
+  }
+}
+
+function closeDialog(dialog) {
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+    dialog.classList.remove('fallback-dialog');
+  }
+}
+
+function showMapDialog() {
+  openDialog(mapDialog);
+  mapDialog.querySelector('[data-action="close-map"]').focus();
+}
+
+function closeMapDialog() {
+  closeDialog(mapDialog);
+}
+
 function mapLink(place, city) {
   const query = place.trim();
   if (!query) return '';
@@ -749,8 +777,7 @@ function openMap(place, city) {
     link.insertAdjacentHTML('beforeend', icon('pin'));
     return link;
   }));
-  mapDialog.showModal();
-  mapDialog.querySelector('[data-action="close-map"]').focus();
+  showMapDialog();
 }
 
 const nameOf = id => data.people.find(person => person.id === id)?.name ?? '';
@@ -1166,7 +1193,7 @@ const actions = {
     screens.querySelector('[aria-pressed="true"]').focus();
   },
   close: () => editor.close(),
-  'close-map': () => mapDialog.close(),
+  'close-map': () => closeMapDialog(),
   trip: openTrip,
   'day-edit': openDay,
   'plan-new': () => openPlan(),
@@ -1208,9 +1235,17 @@ document.addEventListener('click', event => {
   if (control && sessionKey) actions[control.dataset.action]?.(control.dataset.id);
 });
 screens.addEventListener('click', event => {
-  if (!sessionKey) return;
   const control = event.target.closest('button[data-action="map"]');
-  if (control) openMap(control.dataset.place, control.dataset.city);
+  if (!control) return;
+  if (!sessionKey) {
+    toast('请先登录，再打开地图。');
+    return;
+  }
+  try {
+    openMap(control.dataset.place, control.dataset.city);
+  } catch (error) {
+    toast('地图打开失败：' + error.message);
+  }
 });
 editorForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -1278,4 +1313,6 @@ if (cloudConfigured) {
   document.querySelector('footer span').textContent = '人民币 CNY · 数据加密保存在云端，同一密码跨设备同步';
 }
 
-</scri
+</script>
+</body>
+</html>
