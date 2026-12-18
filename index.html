@@ -365,39 +365,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--forest)}
 .hour{background:#ffffffdb;flex:none;border:1px solid #d7e5dc;border-radius:12px;min-width:68px;scroll-snap-align:start;text-align:center;padding:7px 6px;display:grid;font-size:12px;gap:2px}
 .hour b{font-size:17px}.hour time{font-weight:650}.hour.booked{color:white;background:#145e50}
 .hours small{color:var(--muted);font-size:12px}
-.road-card{display:flex;align-items:center;padding:8px 15px;gap:10px;width:100%;min-height:55px;color:var(--deep);border:1px solid var(--border);background:#fff;border-radius:14px;text-align:left;margin:-7px 0 17px}
-.road-card span{color:var(--muted);font-size:14px;margin-left:auto}
-.road-card i{font:24px/1 system-ui}
-.road-card svg{flex:none}
-#route-body{min-width:0}
-.road-frame{height:clamp(212px,37vh,336px);background-color:#e9f1ec;background-image:linear-gradient(0deg,#bfd3c655 1px,transparent 1px),linear-gradient(90deg,#bfd3c655 1px,transparent 1px);background-size:36px 36px;position:relative;isolation:isolate;border-radius:14px;overflow:hidden;touch-action:none;cursor:grab;user-select:none}
-#road-tile,#road-svg{position:absolute;inset:0;pointer-events:none}
-#road-tile img{position:absolute;top:0;left:0;width:256px;height:256px;max-width:none}
-.road-credit{position:absolute;right:0;bottom:0;background:#fff;line-height:1.3;padding:3px 6px;font-size:11px}.road-credit a{color:#194c41}
-.road-controls{position:absolute;top:8px;right:8px;display:grid;gap:4px}
-.road-controls .button{background:#fffffff0;font-size:16px;box-shadow:0 1px 5px #40544427;padding:3px 6px;width:42px;min-height:38px}
-.road-controls .button:last-child{font-size:13px}
-.crosshair{font:600 35px/1 Arial;color:#d52c12;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-shadow:0 0 4px #fff;pointer-events:none}
-.road-toolbar,.road-line{display:flex;align-items:center;gap:7px;margin-top:8px;flex-wrap:wrap}
-.road-line input[type=text],.road-line input:not([type]){flex:1;min-width:0;margin:0}
-#road-data{margin-top:10px;font-size:14px}
-#road-info,#road-edit p,#road-network,.road-tips{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:6px}
-#road-network,#road-info{color:#87581b}
-#road-edit{padding:12px;margin-top:8px;background:#eff4f1;border-radius:12px;overflow-wrap:anywhere}
-#road-results{max-height:120px;overflow:auto;font-size:14px}
-#road-results .button{text-align:left;width:100%}
-#road-list{margin:12px 0}
-.road-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:9px;align-items:center;padding:10px 0;border-top:1px solid var(--border)}
-.road-row small,.road-row b{display:block;font-size:13px;overflow-wrap:anywhere;color:var(--muted)}
-.road-row b{font-size:15px;color:var(--ink)}
-.road-row .number-dot{border-radius:50%;background:var(--forest);color:#fff;padding:0}
-.road-row .button:not(.number-dot){padding-inline:7px;min-height:40px}
-.leg-note{color:var(--forest);font-size:13px;padding:3px 0 6px 17px;border-left:1px dashed #7aa59a;margin-left:16px}
-dialog:has(#route-body){max-width:min(700px,calc(100% - 16px));overflow:auto;overscroll-behavior:contain}
-dialog:has(#route-body) .dialog-head{position:sticky;top:-1px;z-index:4;background:white;padding:7px 0;margin:0 0 7px}
-dialog:has(#route-body) .dialog-inner{padding-top:3px}
-#road-info:empty,#road-network:empty{display:none}
-@media(max-width:430px){.road-card{padding:6px 10px;gap:6px}.road-card svg{width:30px}.road-card span{font-size:12px}.road-card b{font-size:15px}.wx-facts{gap:3px 10px}.weather-head #weather-date{font-size:12px}.road-row>div:last-child{display:grid;gap:3px}.road-row .button:not(.number-dot){min-height:34px}.dialog-head h2{font-size:21px}}
+@media(max-width:430px){.wx-facts{gap:3px 10px}.weather-head #weather-date{font-size:12px}.dialog-head h2{font-size:21px}}
 
 </style>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
@@ -795,7 +763,7 @@ function mergeTrip(base,mine,theirs,decisions={}){
   result.trip=fields('trip','旅行',base.trip,mine.trip,theirs.trip);
   result.days=base.days.map((b,i)=>fields('d'+i,dayLabel(i),b,mine.days[i],theirs.days[i]));
   for(const [key,label] of Object.entries({people:'成员',plans:'行程',expenses:'账单',transfers:'转账',checklist:'清单'})){
-    const [bm,lm,rm]=[base,mine,theirs].map(v=>new Map(v[key].map(row=>[row.id,row])));
+    const [bm,lm,rm]=[base,mine,theirs].map(v=>new Map((v[key]||[]).map(row=>[row.id,row])));
     result[key]=[];
     for(const id of new Set([...rm.keys(),...lm.keys(),...bm.keys()])){
       const b=bm.get(id),l=lm.get(id),r=rm.get(id), row=l||r||b;
@@ -900,7 +868,7 @@ function showSync(){
   showEditor('离线与同步','<div class="full sync-help"><strong>'+esc(byId('sync-state').textContent)+'</strong><p>'+
     (shellReady&&storageAvailable?'此浏览器已保留页面和加密行程。可在本机断网重开，查看及编辑。':'离线尚未准备好。请通过 HTTPS 打开，联网重新加载，并允许浏览器保存数据。')+'</p><p>'+copy+
     ' 同行人各自新增的账单会合并。同一条记录的不同修改由你选择。</p><p>请用同一浏览器或同一个桌面图标打开。清除网站数据会移除待同步记录。出发前请导出备份。</p>'+
-    '<p>离线可看已查天气和已保存路线，实时导航需要地图 App。查看地图时会向地图服务请求数据。</p></div>',
+    '<p>离线可查看已查询的天气。点击行程地点可打开地图应用。</p></div>',
     ()=>{closeDialog(editor);scheduleSync(10);},{submitLabel:'立即同步'});
 }
 function resolveChanges(){
@@ -924,7 +892,6 @@ function resolveChanges(){
     const who=x=>[...c.previous.people,...c.server.people].find(p=>p.id===x)?.name||'未指定';
     return Object.entries(val).filter(([k,v])=>k!=='id'&&v!==''&&v!=null&&(!Array.isArray(v)||v.length)).map(([k,v])=>{
       if(k==='mode')v=v==='aa'?'AA':'个人承担';
-      if(k==='pin')return '位置 '+esc(v.name)+' · '+v.lat+', '+v.lon;
       if(k==='amount'||k==='budget')v=yuan(v);
       if(k==='day')v=dayLabel(v);
       if(['owner','payer','from','to'].includes(k))v=who(v);
@@ -948,7 +915,7 @@ async function prepareOffline(){
     await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
     const registration=await navigator.serviceWorker.ready;
     const script=new URL('./sw.js',location.href).href;
-    shellReady=registration.active?.scriptURL===script && (await caches.has('yun-trip-shell-096b67850caa'));
+    shellReady=registration.active?.scriptURL===script && (await caches.has('yun-trip-shell-231e5b3606e3'));
     syncLabel();
   }catch{}
 }
@@ -1058,7 +1025,7 @@ async function signOut(discard = false) {
     return;
   }
   stopPolling();
-  clearRoad();baseTrip=null;conflict=null;pending=0;lastSync=0;localRev=0;
+  baseTrip=null;conflict=null;pending=0;lastSync=0;localRev=0;
   if (editor.open) closeDialog(editor);
   if (mapDialog.open) closeDialog(mapDialog);
   clearSession();
@@ -1281,7 +1248,7 @@ function renderPlan() {
   screens.innerHTML =
     '<div class="section-head"><h2>每日行程</h2><div class="actions">' + button('八天总览','overview','','text')+button(icon('plus') + '添加行程', 'plan-new', '', 'primary') + '</div></div>' +
     '<div class="days" role="group" aria-label="选择行程天数">' + tabs + '</div>' +
-    compactWeather(day) + routeCard() +
+    compactWeather(day) +
     '<div class="grid"><div class="stack"><div class="day-meta"><div><h3>' + dayLabel(activeDay) + (day.city ? ' · ' + esc(day.city) : '') + '</h3>' +
     dayHint(plans)+(day.note ? '<p class="day-note">' + esc(day.note) + '</p>' : '') + '</div>' + button('编辑当日', 'day-edit', '', 'small outline') + '</div>' +
     (plans.length ? plans.map(plan=>planCard(plan,conflicts.get(plan.id))).join('') : emptyPanel('calendar', '当天还没有安排', '可以先记下想去的地方、交通和预计费用。', button('添加第一项', 'plan-new', '', 'outline'))) +
@@ -1432,7 +1399,7 @@ function openDay() {
       '<p class="full muted">填写住宿地点后，可从当天概况打开地图。</p>' : '') +
     fields.note(day.note),
     form => complete({ ...data, days: data.days.map((current, dayIndex) => dayIndex === index ?
-      { ...current, city: form.city, stay: form.stay || '',pin:form.stay===current.stay?current.pin:undefined, note: form.note, weatherPlace: form.city === current.city ? current.weatherPlace : undefined } : current) }, '当日信息已保存'));
+      { ...current, city: form.city, stay: form.stay || '', note: form.note, weatherPlace: form.city === current.city ? current.weatherPlace : undefined } : current) }, '当日信息已保存'));
 }
 
 const dayOptions = () => data.days.map((_, index) => [index, dayLabel(index)]);
@@ -1454,7 +1421,6 @@ function openPlan(existing) {
     form => {
       if (form.end && (!form.start || form.end < form.start)) throw Error('请填写开始时间，结束时间应晚于或等于开始时间。');
       const next = { ...plan, ...form, day: Number(form.day), budget: form.budget ? moneyInput(form.budget) : null, done: form.done === 'on' };
-      if(plan.place!==next.place)delete next.pin;
       activeDay = next.day;
       complete({ ...data, plans: insertOrEdit(data.plans, next) }, '行程已保存');
     },
@@ -1960,7 +1926,6 @@ function upgradeTravelData(trip, assert, uniqueIds) {
   assert(trip.checklist.every(item => nonEmpty(item.title,100) && prepCategories.includes(item.category) &&
     typeof item.done === 'boolean' && isText(item.owner,80)));
   const validCover = photo => photo === undefined || (isText(photo,180000) && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(photo));
-  assert([...trip.plans,...trip.days].every(item=>!item.pin || (pinOK(item.pin) && nonEmpty(item.pin.name,120))));
   assert(validCover(trip.cover) && checkFrame(trip.framing));
   for (const day of trip.days) {
     assert(validCover(day.cover) && checkFrame(day.framing));
@@ -2377,284 +2342,8 @@ function toggleWeatherForm(){
 
 hero.querySelector('.cover-picker').insertAdjacentHTML('afterbegin',icon('image'));
 hero.querySelector('[data-action="trip"]').insertAdjacentHTML('afterbegin',icon('sliders'));
-const routeAliases={'喜洲古镇':'喜洲','双廊古镇':'双廊','大理洱海':'洱海','昆明市区':'昆明','香格里拉古城':'独克宗古城','玉龙雪山风景区':'玉龙雪山','丽江大研古城':'丽江古城','大理古城南门':'大理古城'};
-const pinOK=p=>p && Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=85&&Math.abs(p.lon)<=180;
-function fromPair(input){
-  const m=input.trim().match(/^(-?\d{1,3}(?:\.\d+)?)\s*[,， ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
-  if(!m)return null;
-  const p={lat:Number(m[1]),lon:Number(m[2])};
-  return pinOK(p)?p:null;
-}
-function routeStops(dayIndex){
-  const day=data.days[dayIndex], prev=data.days[dayIndex-1], list=[];
-  const add=(row,key,city,label,name,clock)=>{
-    if(!name)return;
-    const fixed=row.pin;
-    const local=knownPlace(routeAliases[name]||name);
-    const manual=pinOK(fixed)&&fixed.name===name?fixed:fromPair(name);
-    list.push({key,label,name,city,clock,point:manual||local,approx:!manual&&!!local,n:list.length+1});
-  };
-  if(prev?.stay)add(prev,dayIndex-1,prev.city,'出发住宿',prev.stay,'出发');
-  orderPlans(data.plans.filter(p=>p.day===dayIndex)).forEach(p=>{
-    if(p.place)add(p,p.id,day.city,p.title,p.place,p.start||'待定');
-  });
-  if(day.stay)add(day,dayIndex,day.city,'当晚住宿',day.stay,'入住');
-  return list;
-}
-function routeCard(){
-  const stops=routeStops(activeDay),ready=stops.filter(s=>s.point);
-  const hint=stops.length ? stops.length+' 站 · '+ready.length+' 站已定位' : '添加行程地点后自动串联';
-  return '<button type="button" data-action="road" class="road-card">'+
-    '<svg viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 31h19c8 0 8-10 0-10H14c-7 0-7-10 0-10h7" stroke-dasharray="4 2"/><circle cx="6" cy="31" r="3" fill="#fff"/><path d="M35 10c0 4-6 10-6 10s-6-6-6-10a6 6 0 0 1 12 0Z"/><circle cx="29" cy="10" r="2"/></svg>'+
-    '<b>当日路线</b><span>'+hint+'</span><i>›</i></button>';
-}
-const geoRad=Math.PI/180;
-function kmApart(a,b){
-  const dx=Math.sin((a.lat-b.lat)*geoRad/2),dy=Math.sin((a.lon-b.lon)*geoRad/2);
-  return 12742*Math.asin(Math.min(1,Math.sqrt(dx*dx+Math.cos(a.lat*geoRad)*Math.cos(b.lat*geoRad)*dy*dy)));
-}
-function project(p,z){
-  const edge=256*2**z;
-  return [(p.lon+180)/360*edge,(1-Math.asinh(Math.tan(p.lat*geoRad))/Math.PI)*.5*edge];
-}
-function unproject(x,y,z){
-  const edge=256*2**z;
-  return {lon:x/edge*360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/edge)))/geoRad};
-}
-let road=null,lastRoadRequest=0;
-function roadAction(label,op,i='',extra=''){
-  return '<button type="button" class="button small '+extra+'" data-road="'+op+'" data-index="'+i+'">'+label+'</button>';
-}
-function routeOpen(){
-  const index=activeDay,stops=routeStops(index);
-  const state=road={index,stops,z:10,center:knownPlace(data.days[index].city)||knownPlace('大理'),selected:null,tiles:new Map(),choices:[],bad:false};
-  const totals=stops.filter(s=>s.point).length;
-  const body='<div id="route-body" class="full"><div class="road-frame" id="road-frame"><div id="road-tile"></div><div id="road-svg"></div>'+
-    '<div class="road-controls">'+roadAction('＋','in')+roadAction('−','out')+roadAction('全览','fit')+'</div><div class="crosshair" id="road-target" hidden>＋</div>'+
-    '<span class="road-credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a></span></div>'+
-    '<div id="road-edit" hidden></div><div id="road-data"></div><div class="road-toolbar">'+roadAction('估算驾车路线','drive','','primary')+roadAction('按顺序连线','line','','outline')+'</div>'+
-    '<div id="road-info" aria-live="polite"></div><div id="road-list"></div>'+
-    '<p class="road-tips">按行程开始时间排序，含前晚及当晚住宿。未填地点的安排不列入。地标为参考位置，可点「校准」。坐标采用 WGS84，导航请核对目的地。</p>'+
-    '<p class="road-tips">底图来自 OpenStreetMap，地点搜索使用 Photon。点驾车估算会把站点坐标发送给 OSRM，不含实时路况。断网时显示路线示意。</p></div>';
-  showEditor(dayLabel(index)+' · 路线地图',body,()=>{if(road?.selected!=null)roadSearch();else closeDialog(editor);});
-  byId('editor-actions').innerHTML='';
-  const panel=byId('route-body'),area=byId('road-frame');
-  state.area=area;
-  panel.onclick=roadClick;
-  editor.scrollTop=0;
-  drawStops();
-  if(!stops.length){
-    area.hidden=true;panel.querySelector('.road-toolbar').hidden=true;
-    byId('road-info').innerHTML='<p>先在当天行程里填写地点，例如「大理古城」「喜洲古镇」。</p>'+roadAction('添加行程','add','','primary');
-    return;
-  }
-  bindRoadPan(state);
-  if(window.ResizeObserver){
-    state.obs=new ResizeObserver(()=>{if(road===state)paintRoad();});
-    state.obs.observe(area);
-  }
-  fitRoad();roadStatus();
-  if(totals===stops.length&&totals>1){
-    const signature=stops.map(s=>[s.point.lat,s.point.lon]);
-    memoGet('drive-'+index).then(cache=>{
-      if(state===road && !state.mode && state.selected==null && equalState(cache?.signature,signature)){state.route=cache;fitRoad();roadStatus();}
-    });
-  }
-}
-function drawStops(){
-  const s=road;
-  byId('road-list').innerHTML=s.stops.map((p,i)=>{
-    const prev=s.stops[i-1];
-    const leg=s.route?.legs?.[i-1];
-    const distance=prev?.point&&p.point ? (leg?leg.km+' km · 约 '+leg.min+' 分钟':'直线 '+kmApart(prev.point,p.point).toFixed(1)+' km'):'';
-    return (distance?'<p class="leg-note">'+distance+'</p>':'')+
-      '<div class="road-row">'+roadAction(String(p.n),'focus',i,'number-dot')+
-      '<div><small>'+esc(p.clock)+' · '+esc(p.label)+'</small><b>'+esc(p.name)+'</b><small>'+(p.approx?'地标估位 · '+esc(p.point.label):p.point?'已定位':'待定位')+'</small></div>'+
-      '<div>'+roadAction(p.point?'校准':'定位','pin',i,'text')+roadAction('地图','go',i,'outline')+'</div></div>';
-  }).join('');
-}
-function roadStatus(){
-  const s=road;
-  const count=s.stops.filter(e=>!e.point).length;
-  const missing=count?' · '+count+' 站待定位':'';
-  const text=s.route?'驾车参考 · '+s.route.km+' km · 约 '+s.route.min+' 分钟':'按顺序连线 · 非道路导航';
-  byId('road-data').innerHTML='<b>'+text+'</b>'+missing+'<small id="road-network"></small>';
-  const sub=byId('road-network');
-  sub.textContent=navigator.onLine===false||s.bad?'底图暂不可用 · 路线示意':'';
-  drawStops();
-}
-function fitRoad(){
-  const s=road,points=s.stops.map(p=>p.point).filter(Boolean);
-  if(!points.length){paintRoad();return;}
-  if(s.route?.xy?.length){
-    let north=-90,south=90,east=-180,west=180;
-    for(const [lon,lat] of s.route.xy){
-      north=Math.max(lat,north);south=Math.min(lat,south);
-      east=Math.max(lon,east);west=Math.min(lon,west);
-    }
-    points.push({lat:north,lon:east},{lat:south,lon:west});
-  }
-  for(let z=15;z>=2;z--){
-    const xy=points.map(p=>project(p,z)),xs=xy.map(p=>p[0]),ys=xy.map(p=>p[1]);
-    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-    if((right-left<s.area.clientWidth-82&&bottom-top<s.area.clientHeight-78)||z===2){
-      s.z=points.length===1?13:z;
-      s.center=unproject((left+right)/2,(top+bottom)/2,z);
-      break;
-    }
-  }
-  paintRoad();
-}
-function paintRoad(){
-  const s=road;if(!s||!s.area.isConnected)return;
-  const w=s.area.clientWidth,h=s.area.clientHeight;
-  if(!w||!h)return;
-  const z=s.z,[cx,cy]=project(s.center,z),left=cx-w/2,top=cy-h/2;
-  const show=p=>{const [x,y]=project(p,z);return [Math.round(x-left),Math.round(y-top)]};
-  const keys=new Set();
-  if(navigator.onLine!==false){
-    for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++) for(let y=Math.floor(top/256);y<=Math.floor((top+h)/256);y++){
-      if(x<0||y<0||x>=2**z||y>=2**z)continue;
-      const id=z+'/'+x+'/'+y;keys.add(id);
-      let img=s.tiles.get(id);
-      if(!img){
-        img=new Image();img.draggable=false;img.alt='';
-        img.onerror=()=>{if(s===road&&img.isConnected){img.hidden=true;s.bad=true;if(byId('road-network'))byId('road-network').textContent='部分底图不可用 · 路线示意';}};
-        img.src='https://tile.openstreetmap.org/'+id+'.png';
-        s.tiles.set(id,img);byId('road-tile').append(img);
-      }
-      img.style.transform='translate('+Math.round(x*256-left)+'px,'+Math.round(y*256-top)+'px)';
-    }
-  }
-  for(const [id,img] of s.tiles)if(!keys.has(id)){img.remove();s.tiles.delete(id);}
-  let path='',prev=false;
-  if(s.route) path=s.route.xy.map(([lon,lat],i)=>(i?'L':'M')+show({lon,lat}).join(' ')).join(' ');
-  else for(const p of s.stops){if(p.point)path+=(prev?' L':' M')+show(p.point).join(' ');prev=!!p.point;}
-  const markers=new Map();
-  for(const p of s.stops){
-    if(!p.point) continue;
-    const [x,y]=show(p.point),key=x+','+y;
-    if(!markers.has(key))markers.set(key,{x,y,nums:[]});
-    markers.get(key).nums.push(p.n);
-  }
-  let svg='<svg width="100%" height="100%" viewBox="0 0 '+w+' '+h+'" aria-hidden="true">';
-  if(path)svg+='<path d="'+path+'" fill="none" stroke="white" stroke-width="6"/><path d="'+path+'" fill="none" stroke="#116756" stroke-width="3.5" stroke-linejoin="round" '+(s.route?'':'stroke-dasharray="6 5"')+'/>';
-  for(const {x,y,nums} of markers.values()){
-    const label=nums.length>3?nums[0]+'+':nums.join('·'),width=Math.max(26,label.length*8+10);
-    svg+='<g transform="translate('+x+' '+y+')"><rect x="'+(-width/2)+'" y="-14" width="'+width+'" height="28" fill="#105545" stroke="white" stroke-width="2" rx="14"/><text text-anchor="middle" y="5" fill="white" font-size="13" font-weight="700">'+label+'</text></g>';
-  }
-  byId('road-svg').innerHTML=svg+'</svg>';
-  if(s.selected!=null && byId('road-coords') && document.activeElement!==byId('road-coords'))byId('road-coords').value=s.center.lat.toFixed(6)+', '+s.center.lon.toFixed(6);
-}
-function bindRoadPan(s){
-  const frame=s.area,pts=new Map();
-  frame.onpointerdown=e=>{
-    if(e.target.closest('button,a')||e.button!==0)return;
-    frame.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
-  };
-  frame.onpointermove=e=>{
-    const old=pts.get(e.pointerId);if(!old||road!==s)return;
-    const [x,y]=project(s.center,s.z);
-    s.center=unproject(x+old[0]-e.clientX,y+old[1]-e.clientY,s.z);
-    s.center.lat=limit(s.center.lat,-85,85);s.center.lon=limit(s.center.lon,-180,180);
-    pts.set(e.pointerId,[e.clientX,e.clientY]);
-    if(!s.anim)s.anim=requestAnimationFrame(()=>{s.anim=null;if(road===s)paintRoad();});
-  };
-  frame.onpointerup=frame.onpointercancel=frame.onlostpointercapture=e=>pts.delete(e.pointerId);
-}
-function pinEditor(i){
-  const s=road,p=s.stops[i];
-  s.selected=i;s.choices=[];
-  s.center=p.point||knownPlace(p.city)||s.center;s.z=p.point?15:12;
-  const box=byId('road-edit');box.hidden=false;
-  box.innerHTML='<b>第 '+p.n+' 站 · '+esc(p.name)+'</b><p>拖动地图，将十字对准地点。也可以输入纬度、经度。</p>'+
-    '<div class="road-line"><input id="road-query" maxlength="140" aria-label="地图搜索" value="'+esc(p.name)+'">'+roadAction('搜索','search','','outline')+'</div><div id="road-results"></div>'+
-    '<input id="road-coords" aria-label="纬度和经度" placeholder="例如 25.695, 100.164"><div class="road-line">'+roadAction('取消','cancel','','outline')+roadAction('确认位置','confirm','','primary')+'</div>';
-  byId('road-target').hidden=false;editor.scrollTop=0;paintRoad();
-}
-async function roadSearch(){
-  const s=road,i=s.selected,output=byId('road-results'),q=byId('road-query')?.value.trim();
-  if(!q||!output)return;
-  const matches=yunnanPlaces.filter(v=>v[0].includes(q)||q.includes(v[0])).map(([label,lat,lon])=>({label,lat,lon}));
-  const fixed=knownPlace(routeAliases[q]||q);
-  if(fixed && !matches.some(p=>p.label===fixed.label))matches.unshift(fixed);
-  const req=s.search=new AbortController(),timer=setTimeout(()=>req.abort(),8000);
-  output.textContent='搜索中…';
-  try{
-    if(navigator.onLine!==false){
-      const u=new URL('https://photon.komoot.io/api/');
-      u.search=new URLSearchParams({q,lat:s.center.lat,lon:s.center.lon,limit:6});
-      const r=await (await fetch(u,{signal:req.signal})).json();
-      for(const f of r.features||[]){
-        const [lon,lat]=f.geometry.coordinates,props=f.properties;
-        const item={lon,lat,label:[props.name,props.city,props.state].filter(Boolean).join(' · ')};
-        if(pinOK(item)&&item.label && props.countrycode?.toUpperCase()==='CN')matches.push(item);
-      }
-    }
-  }catch{}finally{clearTimeout(timer);}
-  if(s!==road||i!==s.selected||req!==s.search||!output.isConnected)return;
-  s.choices=matches.slice(0,8);
-  output.innerHTML=s.choices.length?s.choices.map((v,k)=>roadAction(esc(v.label),'choice',k,'text')).join(''):'没有匹配结果，请在地图上选点或输入坐标。';
-}
-async function getDrive(){
-  const s=road,info=byId('road-info');
-  const points=s.stops.map(p=>p.point);
-  if(points.length<2||points.length>25||points.some(p=>!pinOK(p))){info.textContent='请先定位所有站点，驾车估算支持 2 至 25 站。';return;}
-  if(navigator.onLine===false){info.textContent='离线时可查看先前计算的路线，重新估算需要联网。';return;}
-  if(Date.now()-lastRoadRequest<1500||s.driving)return;
-  lastRoadRequest=Date.now();s.driving=true;
-  const request=s.req=new AbortController(),timer=setTimeout(()=>request.abort(),14000);
-  info.textContent='正在按顺序计算驾车路线…';
-  try{
-    const url='https://router.project-osrm.org/route/v1/driving/'+points.map(p=>p.lon.toFixed(6)+','+p.lat.toFixed(6)).join(';')+'?overview=simplified&geometries=geojson&steps=false';
-    const json=await (await fetch(url,{signal:request.signal})).json();
-    if(s!==road||request.signal.aborted)return;
-    const trip=json.routes?.[0],xy=trip?.geometry?.coordinates;
-    if(!trip||!Array.isArray(xy)||xy.length<2||xy.length>50000||!xy.every(([lon,lat])=>pinOK({lon,lat})))throw Error();
-    const metrics=t=>({km:(t.distance/1000).toFixed(1),min:Math.round(t.duration/60)});
-    s.mode='drive';s.route={...metrics(trip),legs:trip.legs.map(metrics),xy,signature:points.map(p=>[p.lat,p.lon])};
-    await memoPut('drive-'+s.index,s.route);
-    if(s!==road)return;
-    info.textContent='OSRM 驾车估算，未计入停车、游玩和实时交通。';if(s.selected==null)fitRoad();roadStatus();
-  }catch{if(s===road&&!request.signal.aborted||s===road&&s.req===request)info.textContent='暂时无法计算驾车路线，可先看已有路线或打开地图 App。';}
-  finally{clearTimeout(timer);s.driving=false;}
-}
-function roadClick(e){
-  const el=e.target.closest('[data-road]');if(!el||!road)return;
-  const s=road,op=el.dataset.road,i=Number(el.dataset.index),p=s.stops[i];
-  if(op==='in'||op==='out'){s.z=limit(s.z+(op==='in'?1:-1),2,18);paintRoad();}
-  if(op==='fit')fitRoad();
-  if(op==='add'){closeDialog(editor);openPlan();}
-  if(op==='go')openMap(p.name,p.city);
-  if(op==='focus'&&p.point){s.center=p.point;s.z=15;editor.scrollTop=0;paintRoad();}
-  if(op==='pin'||(op==='focus'&&!p.point))pinEditor(i);
-  if(op==='search')roadSearch();
-  if(op==='choice'){s.center=s.choices[i];s.z=16;paintRoad();editor.scrollTop=0;}
-  if(op==='drive')getDrive();
-  if(op==='line'){s.mode='line';s.route=null;s.req?.abort();s.req=null;byId('road-info').textContent='';paintRoad();roadStatus();}
-  if(op==='confirm'){
-    const selected=s.stops[s.selected],point=fromPair(byId('road-coords').value);
-    if(!point){byId('road-results').textContent='请输入 WGS84 纬度、经度。';return;}
-    const pin={...point,name:selected.name};
-    const key=selected.key;
-    const next=typeof key==='number'?{...data,days:data.days.map((d,n)=>n===key?{...d,pin}:d)}:{...data,plans:data.plans.map(p=>p.id===key?{...p,pin}:p)};
-    save(next,'已保存站点');s.stops=routeStops(s.index);s.route=null;s.mode='line';s.req?.abort();s.req=null;byId('road-info').textContent='';
-  }
-  if(op==='cancel'||op==='confirm'){
-    s.selected=null;byId('road-target').hidden=true;byId('road-edit').hidden=true;fitRoad();roadStatus();
-  }
-}
-function clearRoad(){
-  if(!road)return;
-  road.obs?.disconnect();road.search?.abort();road.req?.abort();road=null;
-  byId('route-body')?.remove();
-}
-editor.addEventListener('close',()=>{if(!editor.open)clearRoad();scheduleSync();});
-window.addEventListener('offline',()=>{if(road){paintRoad();roadStatus();}});
-window.addEventListener('online',()=>{if(road){road.bad=false;road.tiles.clear();byId('road-tile').replaceChildren();paintRoad();roadStatus();}});
-
 const actions = {
-  sync:showSync,road:routeOpen,
+  sync:showSync,
   cover: openCover,
   'pick-cover': () => coverInput.click(),
   'reset-cover'() { coverEdit.drafts[coverEdit.scope]={framing:middleFrame()}; previewCover(); },

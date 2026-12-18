@@ -1,5 +1,5 @@
 'use strict';
-const prefix='yun-trip-shell-', version=prefix+'096b67850caa';
+const prefix='yun-trip-shell-', version=prefix+'231e5b3606e3';
 const base=new URL(self.registration.scope);
 const files=['index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 const local=file=>new URL(file,base).href;
